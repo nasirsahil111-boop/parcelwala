@@ -292,11 +292,11 @@ const sendOneSignalNotification = async (
       priority: 10, // High priority
     };
 
-    // Use Player IDs if available, otherwise fall back to external user IDs
+    const uniqueIds = [...new Set(playerIdsOrExternalIds)];
     if (useExternalIds) {
-      message.include_external_user_ids = playerIdsOrExternalIds;
+      message.include_external_user_ids = uniqueIds;
     } else {
-      message.include_player_ids = playerIdsOrExternalIds;
+      message.include_player_ids = uniqueIds;
     }
 
     // Only add android_channel_id if it exists in OneSignal
@@ -467,9 +467,27 @@ export const broadcastNotification = async (
     // Separate users with Player IDs and those without
     const playerIds: string[] = [];
     const externalUserIds: string[] = [];
+    // Dedupe: same device/player can exist on multiple user docs
+    // (reinstall, re-login, duplicate account) — sending to each
+    // copy is what made one phone buzz twice for one broadcast.
+    const seenPlayerIds = new Set<string>();
+    const seenExternalIds = new Set<string>();
+    const seenPhones = new Set<string>();
 
-    usersSnapshot.docs.forEach((doc) => {
+    // Newest doc first, so when one phone has duplicate accounts /
+    // reinstalls, only its latest player record gets the broadcast.
+    const sortedDocs = [...usersSnapshot.docs].sort((a, b) => {
+      const ta = a.data()?.updatedAt?.toMillis?.() || 0;
+      const tb = b.data()?.updatedAt?.toMillis?.() || 0;
+      return tb - ta;
+    });
+    sortedDocs.forEach((doc) => {
       const userData = doc.data();
+      const phone = String(userData?.phoneNumber || "").replace(/\D/g, "").slice(-10);
+      if (phone) {
+        if (seenPhones.has(phone)) return;
+        seenPhones.add(phone);
+      }
       
       // Check for OneSignal Player ID (UUID format: 36 chars with dashes)
       // Priority: oneSignalPlayerId first, then check if pushToken is a Player ID
@@ -492,10 +510,12 @@ export const broadcastNotification = async (
       }
       
       if (playerId) {
-        // Valid OneSignal Player ID found
-        playerIds.push(playerId);
-      } else {
-        // No Player ID available, use external user ID (Firebase UID)
+        if (!seenPlayerIds.has(playerId)) {
+          seenPlayerIds.add(playerId);
+          playerIds.push(playerId);
+        }
+      } else if (!seenExternalIds.has(doc.id)) {
+        seenExternalIds.add(doc.id);
         externalUserIds.push(doc.id);
       }
     });
