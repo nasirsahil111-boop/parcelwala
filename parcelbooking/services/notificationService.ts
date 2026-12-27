@@ -48,7 +48,7 @@ const getOneSignalAppId = (): string => {
   }
   
   // Fallback to hardcoded value
-  return "0f28bb2e-e63e-4bfa-9710-77dcaf7b3aa7";
+  return "c7f1124b-786d-475c-b94c-1c62ed315197";
 };
 
 /**
