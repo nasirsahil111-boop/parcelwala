@@ -17,7 +17,7 @@
  * name a server that is actually serving.
  */
 const PRODUCTION_API =
-  "https://certain-nonnah-yashvardhan-576ac1dc.cloud.mistral.run";
+  "https://api.parcelwalah.in";
 
 /** ngrok tunnels, localhost and LAN IPs — only ever valid on a dev machine. */
 const isDevOnlyUrl = (url: string): boolean =>
