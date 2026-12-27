@@ -34,20 +34,8 @@ export const isExpoGo = (): boolean => {
  * Get OneSignal App ID from config
  */
 const getOneSignalAppId = (): string => {
-  // Try to get from expo config
-  const expoAppId = Constants?.expoConfig?.extra?.onesignal?.appId;
-  if (expoAppId) {
-    return expoAppId;
-  }
-  
-  // Try to get from EAS config (with type assertion for extra property)
-  const easConfig = Constants?.easConfig as any;
-  const easAppId = easConfig?.extra?.onesignal?.appId;
-  if (easAppId) {
-    return easAppId;
-  }
-  
-  // Fallback to hardcoded value
+  // Hardcoded to the backend OneSignal app; installed builds carry a
+  // different id in baked expo config (wrong-app registration).
   return "c7f1124b-786d-475c-b94c-1c62ed315197";
 };
 
