@@ -498,7 +498,7 @@ export const createServiceArea = async (req: Request, res: Response, next: NextF
 export const updateServiceArea = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
     const { id } = req.params;
-    const { name, city, lat, lon, radiusKm, isActive, serviceType } = req.body;
+    const { name, city, lat, lon, radiusKm, isActive, serviceType, type, polygon } = req.body;
     const updates: any = {};
     if (name != null) updates.name = String(name).trim();
     if (city != null) updates.city = String(city).trim();
@@ -509,7 +509,61 @@ export const updateServiceArea = async (req: Request, res: Response, next: NextF
     if (lon != null) updates.lon = Number(lon);
     if (radiusKm != null) updates.radiusKm = Number(radiusKm);
     if (isActive != null) updates.isActive = Boolean(isActive);
-    const { updateServiceArea: updateArea } = await import("../services/serviceAreaService");
+    // Geometry edits: the admin sends the full shape on save (polygon ring or
+    // painted hex cells). These used to be dropped here, so boundary edits
+    // looked saved but never persisted. Validate the same way create does.
+    const { updateServiceArea: updateArea, polygonCentroid } = await import(
+      "../services/serviceAreaService"
+    );
+    if (type === "hexes") {
+      if (!Array.isArray(req.body.cells) || req.body.cells.length === 0) {
+        throw createError("Select at least one cell", 400);
+      }
+      const badCell = req.body.cells.find(
+        (cell: any) =>
+          !Array.isArray(cell?.points) ||
+          cell.points.length < 3 ||
+          cell.points.some(
+            (p: any) => typeof p?.lat !== "number" || typeof p?.lon !== "number"
+          )
+      );
+      if (badCell) throw createError("Each cell needs at least 3 numeric points", 400);
+      const centre = polygonCentroid(
+        req.body.cells.map((cell: any) => polygonCentroid(cell.points))
+      );
+      updates.type = "hexes";
+      updates.cells = req.body.cells;
+      updates.hexes = Array.isArray(req.body.hexes) ? req.body.hexes : [];
+      updates.hexSizeKm = Number(req.body.hexSizeKm) || null;
+      updates.polygon = null;
+      updates.lat = centre.lat;
+      updates.lon = centre.lon;
+      updates.radiusKm = 0;
+    } else if (type === "polygon") {
+      if (!Array.isArray(polygon) || polygon.length < 3) {
+        throw createError("A drawn zone needs at least 3 points", 400);
+      }
+      const bad = polygon.find(
+        (p: any) => typeof p?.lat !== "number" || typeof p?.lon !== "number"
+      );
+      if (bad) throw createError("Each zone point needs a numeric lat and lon", 400);
+      const centre = polygonCentroid(polygon);
+      updates.type = "polygon";
+      updates.polygon = polygon;
+      updates.cells = null;
+      updates.hexes = null;
+      updates.hexSizeKm = null;
+      updates.lat = centre.lat;
+      updates.lon = centre.lon;
+      updates.radiusKm = 0;
+    } else if (type === "circle") {
+      updates.type = "circle";
+      updates.polygon = null;
+      updates.cells = null;
+      updates.hexes = null;
+      updates.hexSizeKm = null;
+    }
+
     await updateArea(id, updates);
     res.json({ success: true, message: "Service area updated" });
   } catch (error) {
