@@ -308,6 +308,14 @@ const sendOneSignalNotification = async (
       data: {
         ...(notification.data || {}),
       },
+      // Icon (2027-01-01): payload never set small_icon, so OneSignal fell
+      // back to its default bell. The customer app build carries drawable
+      // "notification_icon" (expo-notifications plugin, from
+      // android.notification.icon = parcelwalla.png in app.json) — name it
+      // explicitly. large_icon is the public logo URL (verified 200).
+      small_icon: "notification_icon",
+      large_icon: "https://web.parcelwalah.in/logo-parcelwalah.png",
+      android_accent_color: "FFFF6B35",
       priority: 10, // High priority
       ...(notification.collapseId
         ? {
