@@ -14,6 +14,13 @@ interface NotificationData {
   title: string;
   body: string;
   data?: any;
+  /**
+   * Same collapse id = Android/iOS replaces the earlier notification instead
+   * of stacking a second one. A broadcast passes one id for every batch, so
+   * a phone that somehow holds two subscriptions for the same person still
+   * shows exactly one notification.
+   */
+  collapseId?: string;
 }
 
 /**
@@ -290,6 +297,12 @@ const sendOneSignalNotification = async (
         body: notification.body,
       },
       priority: 10, // High priority
+      ...(notification.collapseId
+        ? {
+            collapse_id: notification.collapseId,
+            thread_id: notification.collapseId,
+          }
+        : {}),
     };
 
     const uniqueIds = [...new Set(playerIdsOrExternalIds)];
@@ -474,9 +487,30 @@ export const broadcastNotification = async (
     const seenExternalIds = new Set<string>();
     const seenPhones = new Set<string>();
 
-    // Newest doc first, so when one phone has duplicate accounts /
-    // reinstalls, only its latest player record gets the broadcast.
-    const sortedDocs = [...usersSnapshot.docs].sort((a, b) => {
+    // Customers only. The users collection also holds admin and rider docs
+    // for the same people; broadcasting to every doc is how one phone got
+    // the same message two-three times (once per doc) and how captains got
+    // customer offers. Captains have their own endpoint.
+    const customerDocs = usersSnapshot.docs.filter((doc) => {
+      const role = doc.data()?.role;
+      return !role || role === "customer";
+    });
+
+    const playerIdOf = (userData: any): string | null => {
+      const cand = userData?.oneSignalPlayerId || userData?.pushToken;
+      return typeof cand === "string" && cand.length === 36 && cand.includes("-")
+        ? cand
+        : null;
+    };
+
+    // Docs that can actually receive a push first, newest first within that:
+    // when one phone has duplicate accounts, the copy holding the player id
+    // must win the phone dedupe below, or the broadcast goes to an external
+    // id nobody is logged in as and the reachable copy is skipped.
+    const sortedDocs = [...customerDocs].sort((a, b) => {
+      const pa = playerIdOf(a.data()) ? 1 : 0;
+      const pb = playerIdOf(b.data()) ? 1 : 0;
+      if (pa !== pb) return pb - pa;
       const ta = a.data()?.updatedAt?.toMillis?.() || 0;
       const tb = b.data()?.updatedAt?.toMillis?.() || 0;
       return tb - ta;
@@ -488,27 +522,9 @@ export const broadcastNotification = async (
         if (seenPhones.has(phone)) return;
         seenPhones.add(phone);
       }
-      
-      // Check for OneSignal Player ID (UUID format: 36 chars with dashes)
-      // Priority: oneSignalPlayerId first, then check if pushToken is a Player ID
-      let playerId: string | null = null;
-      
-      if (userData?.oneSignalPlayerId) {
-        // Check if it's a valid UUID format (36 chars with dashes)
-        const isPlayerId = userData.oneSignalPlayerId.length === 36 && userData.oneSignalPlayerId.includes("-");
-        if (isPlayerId) {
-          playerId = userData.oneSignalPlayerId;
-        }
-      }
-      
-      // If no oneSignalPlayerId, check if pushToken is a Player ID
-      if (!playerId && userData?.pushToken) {
-        const isPlayerId = userData.pushToken.length === 36 && userData.pushToken.includes("-");
-        if (isPlayerId) {
-          playerId = userData.pushToken;
-        }
-      }
-      
+
+      const playerId = playerIdOf(userData);
+
       if (playerId) {
         if (!seenPlayerIds.has(playerId)) {
           seenPlayerIds.add(playerId);
@@ -520,7 +536,15 @@ export const broadcastNotification = async (
       }
     });
 
-    console.log(`[broadcastNotification] 📊 User breakdown: ${playerIds.length} users with Player IDs, ${externalUserIds.length} users with external IDs (total: ${usersSnapshot.size})`);
+    console.log(`[broadcastNotification] 📊 User breakdown: ${playerIds.length} users with Player IDs, ${externalUserIds.length} users with external IDs (customer docs: ${customerDocs.length}, all docs: ${usersSnapshot.size})`);
+
+    // One collapse id for the whole broadcast: if a phone still holds two
+    // subscriptions for the same person, the second delivery replaces the
+    // first on screen instead of buzzing twice.
+    const broadcast = {
+      ...notification,
+      collapseId: notification.collapseId || `broadcast-${Date.now()}`,
+    };
 
     let totalSent = 0;
     let totalFailed = 0;
@@ -536,7 +560,7 @@ export const broadcastNotification = async (
         const batchNum = Math.floor(i / batchSize) + 1;
         try {
           console.log(`[broadcastNotification] 📤 Sending batch ${batchNum}/${totalBatches} (Player IDs): ${batch.length} users`);
-          const result = await sendOneSignalNotification(batch, notification, false);
+          const result = await sendOneSignalNotification(batch, broadcast, false);
           totalSent += result.sent;
           totalFailed += result.failed;
           console.log(`[broadcastNotification] ✅ Batch ${batchNum} (Player IDs): ${result.sent} sent, ${result.failed} failed`);
@@ -559,7 +583,7 @@ export const broadcastNotification = async (
         const batchNum = Math.floor(i / batchSize) + 1;
         try {
           console.log(`[broadcastNotification] 📤 Sending batch ${batchNum}/${totalBatches} (External IDs): ${batch.length} users`);
-          const result = await sendOneSignalNotification(batch, notification, true);
+          const result = await sendOneSignalNotification(batch, broadcast, true);
           totalSent += result.sent;
           totalFailed += result.failed;
           console.log(`[broadcastNotification] ✅ Batch ${batchNum} (External IDs): ${result.sent} sent, ${result.failed} failed`);
@@ -574,7 +598,7 @@ export const broadcastNotification = async (
 
     console.log(`[broadcastNotification] 📊 Final result: ${totalSent} sent, ${totalFailed} failed, ${usersSnapshot.size} total users`);
 
-    return { sent: totalSent, failed: totalFailed, total: usersSnapshot.size };
+    return { sent: totalSent, failed: totalFailed, total: playerIds.length + externalUserIds.length };
   } catch (error: any) {
     console.error("Error broadcasting notification:", error);
     throw createError("Failed to broadcast notification", 500);

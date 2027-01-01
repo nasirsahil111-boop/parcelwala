@@ -62,6 +62,14 @@ const largeJson = bodyParser.json({ limit: "12mb" });
 app.use((req, res, next) =>
   isImageUpload(req.path) ? largeJson(req, res, next) : next()
 );
+// A painted hex zone is thousands of cell rings in one PATCH; at the 1mb
+// global limit a big enlarged zone died with "request entity too large"
+// and the admin just saw Save fail. Zones get room; Firestore's own 1MiB
+// document cap still bounds what can actually be stored.
+const zoneJson = bodyParser.json({ limit: "4mb" });
+app.use((req, res, next) =>
+  /^\/admin\/service-areas(\/|$)/.test(req.path) ? zoneJson(req, res, next) : next()
+);
 
 app.use(bodyParser.json({ limit: "1mb" }));
 app.use(bodyParser.urlencoded({ extended: true, limit: "1mb" }));
