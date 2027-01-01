@@ -86,6 +86,9 @@ app.get("/health", async (req, res) => {
   res.status(200).json({
     success: true,
     message: "Server is running",
+    // Deploy marker so a fix can be proven live before testing it
+    // (2027-01-01 double-notification re-verification).
+    build: "2027-01-01-notif-fix-3",
     timestamp: new Date().toISOString(),
   });
 });
