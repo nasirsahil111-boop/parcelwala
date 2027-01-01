@@ -291,10 +291,14 @@ const sendOneSignalNotification = async (
       app_id: AppCreds.onesignal.appId,
       headings: { en: notification.title || "Notification" },
       contents: { en: notification.body || "" },
+      // Do NOT copy title/body into data. The customer app ships both
+      // OneSignal and expo-notifications; Expo's FCM service also presents
+      // this same message using data.title (no body mapping), so every push
+      // showed twice on one phone — once title-only, once title+body
+      // (Sahil's screenshot, 2027-01-01). Headings/contents above are the
+      // display copy; data is for tap routing only.
       data: {
         ...(notification.data || {}),
-        title: notification.title,
-        body: notification.body,
       },
       priority: 10, // High priority
       ...(notification.collapseId
@@ -433,6 +437,13 @@ export const sendNotificationToUser = async (
   userId: string,
   notification: NotificationData
 ): Promise<void> => {
+  // One collapse id per send, same as broadcast: if the phone holds two
+  // subscriptions for this user, the second delivery replaces the first
+  // instead of stacking a duplicate.
+  notification = {
+    ...notification,
+    collapseId: notification.collapseId || `user-${userId}-${Date.now()}`,
+  };
   try {
     const playerId = await getUserOneSignalPlayerId(userId);
 
