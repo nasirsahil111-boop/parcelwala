@@ -287,16 +287,24 @@ const sendOneSignalNotification = async (
       throw createError("OneSignal credentials not configured", 500);
     }
 
+    // WORKAROUND (2027-01-01): no headings, title merged into contents.
+    // The customer app ships expo-notifications (JS unused, but its Android
+    // FCM service is in the build) alongside OneSignal. OneSignal puts the
+    // heading in the FCM data payload as "title" (body as "alert"), and
+    // Expo's service presents that same message again using data.title —
+    // no body mapping — so every push showed twice: once title-only, once
+    // title+body (Sahil's screenshots 2027-01-01, still double after the
+    // data.title copy was removed, deploy proven live in ~2 min).
+    // Without headings there is no data.title for Expo to present, and
+    // OneSignal shows the merged contents once. Restore headings once a
+    // customer-app build without expo-notifications ships.
     const message: any = {
       app_id: AppCreds.onesignal.appId,
-      headings: { en: notification.title || "Notification" },
-      contents: { en: notification.body || "" },
-      // Do NOT copy title/body into data. The customer app ships both
-      // OneSignal and expo-notifications; Expo's FCM service also presents
-      // this same message using data.title (no body mapping), so every push
-      // showed twice on one phone — once title-only, once title+body
-      // (Sahil's screenshot, 2027-01-01). Headings/contents above are the
-      // display copy; data is for tap routing only.
+      contents: {
+        en: notification.body
+          ? `${notification.title}\n${notification.body}`
+          : notification.title || "Notification",
+      },
       data: {
         ...(notification.data || {}),
       },
