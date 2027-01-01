@@ -308,12 +308,17 @@ const sendOneSignalNotification = async (
       data: {
         ...(notification.data || {}),
       },
-      // Icon (2027-01-01): payload never set small_icon, so OneSignal fell
-      // back to its default bell. The customer app build carries drawable
-      // "notification_icon" (expo-notifications plugin, from
-      // android.notification.icon = parcelwalla.png in app.json) — name it
-      // explicitly. large_icon is the public logo URL (verified 200).
-      small_icon: "notification_icon",
+      // Icon (2027-01-01, corrected): status-bar small icon is STILL the
+      // OneSignal bell on the installed build, and backend cannot fix it.
+      // Proof: app.json sets the icon under android.notification.icon, but
+      // both expo-notifications and onesignal-expo-plugin read top-level
+      // config.notification.icon, so neither drawable was ever generated —
+      // the shipped AAB contains no notification_icon.png and no
+      // ic_stat_onesignal_default.png. small_icon below names the drawable
+      // the NEXT app build must ship (white silhouette); until that build
+      // is installed Android falls back to the bell. large_icon is the
+      // public logo URL (verified 200) and shows in the shade.
+      small_icon: "ic_stat_onesignal_default",
       large_icon: "https://web.parcelwalah.in/logo-parcelwalah.png",
       android_accent_color: "FFFF6B35",
       priority: 10, // High priority
