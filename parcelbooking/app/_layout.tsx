@@ -57,6 +57,37 @@ function PostHogAnalytics() {
   const user = useAuthStore((state) => state.user);
   const identifiedUserId = useRef<string | null>(null);
   const openedCaptured = useRef(false);
+  // City person profile par bhi lagani hai, sirf event par nahi:
+  // "Users by city" insight person property padhta hai, aur person-on-events
+  // mode me purane event nahi badalte. Isliye city milte hi (cached ho ya
+  // fresh) logged-in user ko identify karke city profile par set karte hain.
+  const cityRef = useRef<string | null>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
+
+  const applyCity = useCallback(
+    async (city: string) => {
+      cityRef.current = city;
+      try {
+        await posthog.register({ city });
+      } catch {
+        // Analytics kabhi app nahi rokegi.
+      }
+      const currentUser = userRef.current;
+      if (currentUser) {
+        try {
+          await posthog.identify(currentUser.id, {
+            app_role: currentUser.role,
+            city,
+          });
+          identifiedUserId.current = currentUser.id;
+        } catch {
+          // Analytics kabhi app nahi rokegi.
+        }
+      }
+    },
+    [posthog]
+  );
 
   // City pehle, Application Opened baad me.
   //
@@ -74,7 +105,7 @@ function PostHogAnalytics() {
       try {
         const raw = await AsyncStorage.getItem('pw_current_city_v1');
         const savedCity = raw ? JSON.parse(raw)?.city : null;
-        if (savedCity) await posthog.register({ city: savedCity });
+        if (savedCity) await applyCity(savedCity);
       } catch {
         // Cached city na mile to bhi open event jana chahiye.
       }
@@ -85,12 +116,12 @@ function PostHogAnalytics() {
       }
       try {
         const fresh = await getCurrentPlace();
-        if (fresh.city) await posthog.register({ city: fresh.city });
+        if (fresh.city) await applyCity(fresh.city);
       } catch {
         // Permission na ho to cached city hi chalegi.
       }
     })();
-  }, [posthog]);
+  }, [posthog, applyCity]);
 
   useEffect(() => {
     if (pathname && posthog) {
@@ -101,7 +132,12 @@ function PostHogAnalytics() {
   useEffect(() => {
     if (!posthog) return;
     if (user) {
-      void posthog.identify(user.id, { app_role: user.role });
+      // City pehle mil chuki ho to profile par wahi lagao; baad me fresh
+      // city aaye to applyCity dobara identify karke update kar dega.
+      void posthog.identify(user.id, {
+        app_role: user.role,
+        ...(cityRef.current ? { city: cityRef.current } : {}),
+      });
       identifiedUserId.current = user.id;
     } else if (identifiedUserId.current !== null) {
       void posthog.reset();
