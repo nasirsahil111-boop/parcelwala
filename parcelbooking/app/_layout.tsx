@@ -43,6 +43,11 @@ const posthogHost = process.env.EXPO_PUBLIC_POSTHOG_HOST;
  */
 let PostHogProvider: React.ComponentType<any> | null = null;
 let usePostHogSafe: () => any = () => null;
+// Application Opened ek session me sirf ek baar. Guard module-level hai,
+// component ref nahi: RootLayoutContent loading/updating ke early return par
+// PostHogAnalytics unmount ho jata hai aur dobara mount par ref reset ho
+// jata tha — ek hi second me 4 open event aa gaye the (2027-01-02 PostHog).
+let applicationOpenedCaptured = false;
 try {
   const ph = require('posthog-react-native');
   PostHogProvider = ph.PostHogProvider ?? null;
@@ -56,7 +61,6 @@ function PostHogAnalytics() {
   const pathname = usePathname();
   const user = useAuthStore((state) => state.user);
   const identifiedUserId = useRef<string | null>(null);
-  const openedCaptured = useRef(false);
   // City person profile par bhi lagani hai, sirf event par nahi:
   // "Users by city" insight person property padhta hai, aur person-on-events
   // mode me purane event nahi badalte. Isliye city milte hi (cached ho ya
@@ -99,8 +103,8 @@ function PostHogAnalytics() {
   // location mile to city update. Super property hone se city har event
   // ke sath jati hai, sirf open ke sath nahi.
   useEffect(() => {
-    if (!posthog || openedCaptured.current) return;
-    openedCaptured.current = true;
+    if (!posthog || applicationOpenedCaptured) return;
+    applicationOpenedCaptured = true;
     void (async () => {
       try {
         const raw = await AsyncStorage.getItem('pw_current_city_v1');
