@@ -16,6 +16,8 @@ import { Loader } from '../components/Loader';
 import { View, Text } from 'react-native';
 import { useOtaUpdate } from '../hooks/useOtaUpdate';
 import { isExpoGo } from '../services/notificationService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { getCurrentPlace } from '../hooks/useCurrentCity';
 
 // Keep the splash screen visible while we fetch resources
 SplashScreen.preventAutoHideAsync();
@@ -54,6 +56,41 @@ function PostHogAnalytics() {
   const pathname = usePathname();
   const user = useAuthStore((state) => state.user);
   const identifiedUserId = useRef<string | null>(null);
+  const openedCaptured = useRef(false);
+
+  // City pehle, Application Opened baad me.
+  //
+  // Provider ka apna lifecycle event init par hi chala jata tha, city set
+  // hone se pehle — isliye aadhe se zyada opens me city khali aati thi, aur
+  // asal me city kahin register hoti hi nahi thi. Ab lifecycle autocapture
+  // band hai (neeche options dekho) aur open yahan haath se jata hai:
+  // pehle pichli save city super property me, phir event, phir taazi
+  // location mile to city update. Super property hone se city har event
+  // ke sath jati hai, sirf open ke sath nahi.
+  useEffect(() => {
+    if (!posthog || openedCaptured.current) return;
+    openedCaptured.current = true;
+    void (async () => {
+      try {
+        const raw = await AsyncStorage.getItem('pw_current_city_v1');
+        const savedCity = raw ? JSON.parse(raw)?.city : null;
+        if (savedCity) await posthog.register({ city: savedCity });
+      } catch {
+        // Cached city na mile to bhi open event jana chahiye.
+      }
+      try {
+        await posthog.capture('Application Opened');
+      } catch {
+        // Analytics kabhi app nahi rokegi.
+      }
+      try {
+        const fresh = await getCurrentPlace();
+        if (fresh.city) await posthog.register({ city: fresh.city });
+      } catch {
+        // Permission na ho to cached city hi chalegi.
+      }
+    })();
+  }, [posthog]);
 
   useEffect(() => {
     if (pathname && posthog) {
@@ -317,15 +354,14 @@ export default function RootLayout() {
   // screen tracker would double-count the screens PostHogAnalytics already
   // reports by hand.
   //
-  // But `autocapture={false}` also switches off app lifecycle events — the
-  // provider resolves captureAppLifecycleEvents to `!captureNone` when the
-  // option is unset, so Application Opened never fired. Setting the option
-  // explicitly wins over that default, which is the only way to keep lifecycle
-  // events while leaving touches and screen autocapture off.
+  // Lifecycle autocapture bhi band hai: provider ka Application Opened init
+  // par chala jata tha, city super property set hone se pehle, isliye opens
+  // me city khali aati thi. PostHogAnalytics ab pehle cached city register
+  // karke phir Application Opened haath se bhejta hai.
   return (
     <PostHogProvider
       projectToken={posthogProjectToken}
-      options={{ host: posthogHost, captureAppLifecycleEvents: true }}
+      options={{ host: posthogHost, captureAppLifecycleEvents: false }}
       autocapture={false}
     >
       <RootLayoutContent />

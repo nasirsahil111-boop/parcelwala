@@ -33,10 +33,8 @@ const getBaseUrl = (): string => {
     // ngrok URL silently ships in any release bundle built or published from
     // their machine. That has shipped a dead tunnel to production twice; this
     // refuses to honour a dev-only address outside a dev build.
-    if (!__DEV__ && isDevOnlyUrl(envUrl)) {
-      console.warn(
-        `[apiConfig] Ignoring dev-only API URL "${envUrl}" in a release bundle; using ${PRODUCTION_API}`
-      );
+    if (!__DEV__) {
+      console.warn(`[apiConfig] Release bundle: env API URL ignored, using ${PRODUCTION_API}`);
       return PRODUCTION_API;
     }
     return envUrl;
